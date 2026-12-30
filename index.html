@@ -46,7 +46,8 @@ header{font-size:16px}
 <section id="home"><div class="box"><img src="logo.png" alt="MSB International">
 <div class="co">MIAN SHAFIQ BUSINESS INT’L</div><h1>Tyre Survey</h1><p>Transport fleet visit record</p>
 <button type="button" class="primary" id="start">Survey shuru karein</button>
-<button type="button" id="records" style="margin-top:10px">Record dekhein</button></div></section>
+<button type="button" id="records" style="margin-top:10px">Record dekhein</button>
+<button type="button" id="upd" style="margin-top:10px">🔄 App update karein</button></div></section>
 <div id="work" hidden>
 <div class="row"><button id="tabForm" class="on">Nayi Visit</button><button id="tabList">Record</button></div>
 
@@ -88,6 +89,19 @@ start.onclick=()=>view('tabForm');
 document.getElementById('records').onclick=()=>view('tabList');
 hdr.onclick=()=>view();
 setTimeout(()=>splash.remove(),2000);
+upd.onclick=async()=>{
+  upd.disabled=true;upd.textContent='Update ho rahi hai...';
+  try{
+    const files=['./','index.html','app.js','manifest.json','icon-192.png','icon-512.png','logo.png'];
+    const keys=(await caches.keys()).filter(k=>k.startsWith('tyre-'));
+    if(!keys.length)throw 0;
+    for(const k of keys)await (await caches.open(k)).addAll(files.map(f=>new Request(f,{cache:'reload'})));
+    alert('App update ho gayi.');location.reload();
+  }catch(e){
+    alert('Update nahi hui. Internet check karein aur dobara try karein.');
+    upd.disabled=false;upd.textContent='🔄 App update karein';
+  }
+};
 </script>
 </body>
 </html>
