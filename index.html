@@ -5,18 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tyre Survey</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#14532d">
+<meta name="theme-color" content="#0f5ca8">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,sans-serif;background:#f3f4f6;color:#111}
-header{background:#14532d;color:#fff;padding:12px 16px;font-size:18px;font-weight:700}
+header{background:#0f5ca8;color:#fff;padding:12px 16px;font-size:18px;font-weight:700}
 main{padding:12px 16px 40px;max-width:600px;margin:auto}
 label{display:block;font-size:13px;margin:10px 0 3px;color:#374151}
 input,select,button{font:inherit;width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#111}
 button{cursor:pointer}
-.primary{background:#14532d;color:#fff;border:0;font-weight:700;margin-top:14px}
+.primary{background:#0f5ca8;color:#fff;border:0;font-weight:700;margin-top:14px}
 .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
-.on{background:#14532d;color:#fff}
+.on{background:#0f5ca8;color:#fff}
 .add{flex:0 0 48px}
 fieldset{border:1px solid #cbd5e1;border-radius:10px;margin:14px 0 0;background:#fff}
 legend{font-weight:700}
@@ -24,11 +24,30 @@ legend{font-weight:700}
 .card img{width:100%;border-radius:8px;margin-top:6px}
 .card button{width:auto;padding:4px 12px;margin:6px 6px 0 0}
 [hidden]{display:none!important}
+header{display:flex;align-items:center;gap:10px;cursor:pointer;border-bottom:4px solid #d4a92a}
+header img{height:34px;background:#fff;border-radius:6px;padding:3px 6px}
+#splash{position:fixed;inset:0;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;z-index:9}
+#splash img{width:75%;max-width:340px}
+.spin{width:44px;height:44px;border:5px solid #dbe4f3;border-top-color:#d4a92a;border-radius:50%;animation:s .9s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+#home{text-align:center}
+#home .box{background:#fff;border-radius:18px;padding:28px 18px;margin-top:8px;box-shadow:0 6px 20px #0f5ca82e;border-top:6px solid #d4a92a}
+#home img{width:85%;max-width:320px}
+#home h1{color:#0f5ca8;font-size:24px;margin:20px 0 4px}
+#home p{color:#4b5563;margin:0 0 10px}
+.co{font-weight:800;font-size:17px;text-align:center;color:#111;margin-top:10px}
+header{font-size:16px}
 </style>
 </head>
 <body>
-<header>Tyre Survey</header>
+<div id="splash"><img src="logo.png" alt="MSB International"><div class="co">MIAN SHAFIQ BUSINESS INT’L</div><div class="spin"></div></div>
+<header id="hdr"><img src="logo.png" alt="">Mian Shafiq Business Int’l</header>
 <main>
+<section id="home"><div class="box"><img src="logo.png" alt="MSB International">
+<div class="co">MIAN SHAFIQ BUSINESS INT’L</div><h1>Tyre Survey</h1><p>Transport fleet visit record</p>
+<button type="button" class="primary" id="start">Survey shuru karein</button>
+<button type="button" id="records" style="margin-top:10px">Record dekhein</button></div></section>
+<div id="work" hidden>
 <div class="row"><button id="tabForm" class="on">Nayi Visit</button><button id="tabList">Record</button></div>
 
 <form id="form" autocomplete="off">
@@ -60,7 +79,15 @@ legend{font-weight:700}
 </section>
 
 <datalist id="dlTrans"></datalist><datalist id="dlPlace"></datalist>
+</div>
 </main>
 <script src="app.js"></script>
+<script>
+function view(tab){document.getElementById('home').hidden=!!tab;document.getElementById('work').hidden=!tab;if(tab)document.getElementById(tab).click();scrollTo(0,0)}
+start.onclick=()=>view('tabForm');
+document.getElementById('records').onclick=()=>view('tabList');
+hdr.onclick=()=>view();
+setTimeout(()=>splash.remove(),2000);
+</script>
 </body>
 </html>
