@@ -37,6 +37,20 @@ header img{height:34px;background:#fff;border-radius:6px;padding:3px 6px}
 #home p{color:#4b5563;margin:0 0 10px}
 .co{font-weight:800;font-size:17px;text-align:center;color:#111;margin-top:10px}
 header{font-size:16px}
+textarea{font:inherit;width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px}
+.day{display:flex;gap:8px;align-items:center;background:#e8f0fb;border-radius:8px;padding:8px 10px;margin-top:10px;font-size:14px}
+.day span{flex:1}.day button{width:auto;padding:4px 10px}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.kpis div{background:#fff;border-radius:10px;padding:10px;font-size:13px}.kpis b{display:block;font-size:24px;color:#0f5ca8}
+.line{display:flex;justify-content:space-between;gap:10px}
+.bar{height:6px;background:#e5e7eb;border-radius:4px;margin-top:6px}.bar i{display:block;height:100%;background:#d4a92a;border-radius:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chips button{width:auto;padding:8px 14px;border-radius:20px}
+#diagram{background:#fff;border-radius:10px;padding:10px;margin-top:10px;text-align:center;font-size:12px}
+.axle{display:flex;justify-content:center;align-items:center;margin:6px 0}
+.axle span{display:flex;gap:3px;width:46px}.axle span:first-child{justify-content:flex-end}
+.axle i{width:16px;height:30px;background:#111;border-radius:4px}
+.axle b{width:60px;height:4px;background:#9ca3af}
 </style>
 </head>
 <body>
@@ -47,27 +61,43 @@ header{font-size:16px}
 <div class="co">MIAN SHAFIQ BUSINESS INT’L</div><h1>Tyre Survey</h1><p>Transport fleet visit record</p>
 <button type="button" class="primary" id="start">Survey shuru karein</button>
 <button type="button" id="records" style="margin-top:10px">Record dekhein</button>
-<button type="button" id="upd" style="margin-top:10px">🔄 App update karein</button></div></section>
+<button type="button" id="repBtn" style="margin-top:10px">📊 Report dekhein</button>
+<button type="button" id="upd" style="margin-top:10px">🔄 App update karein</button>
+<p style="margin:10px 0 0;font-size:12px">Version 6</p></div></section>
 <div id="work" hidden>
-<div class="row"><button id="tabForm" class="on">Nayi Visit</button><button id="tabList">Record</button></div>
+<div class="row"><button id="tabForm" class="on">Nayi Visit</button><button id="tabList">Record</button><button id="tabReport">Report</button></div>
 
-<form id="form" autocomplete="off">
-  <div class="row" style="margin-top:10px"><button type="button" id="TBR">TBR (bari)</button><button type="button" id="PCR">PCR (choti)</button></div>
-  <label>Vehicle type</label>
-  <div class="row"><select id="type" required></select><button type="button" class="add" id="addType">+</button></div>
-  <label>Gaari number</label><input id="number" required>
-  <div id="transBox"><label>Transporter</label><input id="transporter" list="dlTrans"></div>
+<form id="form" autocomplete="off" novalidate>
+  <div id="shiftBar" class="day" hidden><span id="shiftText"></span><button type="button" id="shiftEdit">Badlein</button></div>
+  <fieldset id="shiftBox"><legend id="shiftLegend">Shift</legend>
+    <label>Surveyor</label><input id="surveyor" list="dlSurv">
+    <label>City</label><input id="city" list="dlCity">
+    <label>Area</label><input id="place" type="hidden"><div id="areas" class="chips"></div>
+    <label>Transporter</label><input id="transporter" type="hidden"><div id="transporters" class="chips"></div>
+    <button type="button" id="gps" style="margin-top:12px">📍 Location lein</button>
+    <div id="coords" style="font-size:13px;margin-top:4px"></div>
+    <button type="button" id="lock" class="primary">🔒 Shift lock karein</button>
+  </fieldset>
+  <div id="vehicle" hidden>
+  <div class="row" style="margin-top:10px"><button type="button" id="TBR">TBR</button><button type="button" id="PCR">PCR</button></div>
+  <label>Gaari ki type</label><input id="type" type="hidden"><div id="types" class="chips"></div>
+  <div id="layoutBox"><label>Tyre layout</label><div id="layouts" class="chips"></div></div>
+  <div id="diagram"></div>
+  <label>Gaari number</label><input id="number">
+  <label>Route</label><input id="route" list="dlRoute" placeholder="Karachi - Hyderabad">
+  <label>Contact number</label><input id="contact" type="tel">
   <fieldset id="front"><legend>Aagay ke tyre</legend></fieldset>
   <fieldset id="rear"><legend>Peechay ke tyre</legend></fieldset>
   <button type="button" id="copy">Aagay wali detail peechay copy karein</button>
   <label>Load capacity (kg)</label><input id="load" type="number" min="0" inputmode="numeric">
   <label>Passenger capacity</label><input id="pax" type="number" min="0" inputmode="numeric">
-  <label>City / ilaqa</label><input id="place" list="dlPlace" required>
-  <button type="button" id="gps">📍 Location lein</button>
-  <div id="coords" style="font-size:13px;margin-top:4px"></div>
+  <label>Loading</label><input id="loading" list="dlLoading">
+  <label>Speed (km/h)</label><input id="speed" type="number" min="0" inputmode="numeric">
   <label>Tasveer</label><input id="photo" type="file" accept="image/*">
+  <label>Driver ki baat (note)</label><textarea id="note" rows="3" placeholder="Dealer rate, stock ki kami, shikayat..."></textarea>
   <button class="primary" id="save">Save karein</button>
   <button type="button" id="cancel" hidden>Edit cancel karein</button>
+  </div>
 </form>
 
 <section id="list" hidden>
@@ -79,7 +109,18 @@ header{font-size:16px}
   <p id="count"></p><div id="cards"></div>
 </section>
 
-<datalist id="dlTrans"></datalist><datalist id="dlPlace"></datalist>
+<section id="report" hidden>
+  <div class="row"><div><label>Tareekh se</label><input id="rFrom" type="date"></div><div><label>Tareekh tak</label><input id="rTo" type="date"></div></div>
+  <div class="row"><div><label>City</label><select id="rCity"></select></div><div><label>Route</label><select id="rRoute"></select></div></div>
+  <div class="row"><div><label>Brand</label><select id="rBrand"></select></div><div><label>Size</label><select id="rSize"></select></div></div>
+  <div class="row"><div><label>Area</label><select id="rArea"></select></div><div><label>Transporter</label><select id="rTrans"></select></div></div>
+  <div class="row"><div><label>TBR / PCR</label><select id="rCat"><option value="">Dono</option><option>TBR</option><option>PCR</option></select></div><div><label>Kis hisaab se</label><select id="rGroup"></select></div></div>
+  <div class="kpis" id="kpis"></div>
+  <button type="button" class="primary" id="rCsv">Report Excel (CSV) nikalein</button>
+  <div id="rRows"></div>
+</section>
+
+<datalist id="dlSurv"></datalist><datalist id="dlCity"></datalist><datalist id="dlRoute"></datalist><datalist id="dlLoading"></datalist>
 </div>
 </main>
 <script src="app.js"></script>
@@ -87,6 +128,7 @@ header{font-size:16px}
 function view(tab){document.getElementById('home').hidden=!!tab;document.getElementById('work').hidden=!tab;if(tab)document.getElementById(tab).click();scrollTo(0,0)}
 start.onclick=()=>view('tabForm');
 document.getElementById('records').onclick=()=>view('tabList');
+document.getElementById('repBtn').onclick=()=>view('tabReport');
 hdr.onclick=()=>view();
 setTimeout(()=>splash.remove(),2000);
 upd.onclick=async()=>{

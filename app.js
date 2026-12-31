@@ -1,13 +1,21 @@
 const $ = id => document.getElementById(id);
-const DEFAULTS = {
-  TBR: { types: ['Bus', 'Truck', 'Trailer'], sizes: ['295/80R22.5', '315/80R22.5'] },
-  PCR: { types: ['Van', 'Car', 'Pickup'], sizes: [] }
+// Har type: [kul tyre, size ke button]
+const TYPES = {
+  TBR: {
+    'Bus': [6, ['295/80R22.5', '315/80R22.5', '11R22.5', '10.00R20']],
+    'Coaster': [6, ['7.00R16', '7.50R16']],
+    'Mazda': [6, ['7.50R16', '8.25R16']],
+    'Truck': [6, ['8.25R16', '10.00R20', '11.00R20']],
+    'Dumper': [10, ['11.00R20', '12.00R20']],
+    'Oil Bowser': [10, ['11.00R20', '12R22.5']],
+    'Trailer': [22, ['11.00R20', '12R22.5', '315/80R22.5']]
+  },
+  PCR: { 'Car': [4, []], 'Jeep / SUV': [4, []], 'Hiace': [4, ['195R15']], 'Suzuki': [4, []], 'Pickup': [4, []] }
 };
-let db, records = [], cat = 'TBR', coords = '', editing = null;
+let db, records = [], cat = 'TBR', coords = '', editing = null, lastFront = '';
 let custom = { TBR: [], PCR: [] };
 try { custom = JSON.parse(localStorage.getItem('types')) || custom; } catch (e) {}
 
-const uniq = a => [...new Set(a.filter(Boolean))].sort();
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const today = () => new Date().toLocaleDateString('en-CA');
 
@@ -27,74 +35,149 @@ function tx(mode, fn) {
   });
 }
 
+// Same naam chhote bare harf mein ek hi gina jata hai
+const names = a => {
+  const m = new Map();
+  for (const v of a.filter(Boolean)) if (!m.has(String(v).toLowerCase())) m.set(String(v).toLowerCase(), String(v));
+  return [...m.values()];
+};
+const options = a => a.map(v => `<option value="${esc(v)}">`).join('');
+const qty = side => Math.min(40, Math.max(0, parseInt($(side + 'Qty').value, 10) || 0));
+let saved = { areas: [], transporters: {} };
+try { saved = { ...saved, ...JSON.parse(localStorage.getItem('lists')) }; } catch (e) {}
+const keepLists = () => { try { localStorage.setItem('lists', JSON.stringify(saved)); } catch (e) {} };
+
+function chip(box, label, on, action) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = label; b.onclick = action;
+  if (on) b.className = 'on';
+  $(box).append(b);
+}
+function chips(box, values, current, action) {
+  $(box).textContent = '';
+  for (const v of values) chip(box, v || 'Koi nahi', v.toLowerCase() === current.toLowerCase(), () => action(v));
+}
+
 // Tyre blocks
 for (const side of ['front', 'rear']) {
   $(side).insertAdjacentHTML('beforeend', `
-    <label>Tyre ki tadaad</label><input id="${side}Qty" type="number" min="0" inputmode="numeric" required>
-    <label>Size</label><input id="${side}Size" list="${side}DlSize">
-    <label>Brand</label><input id="${side}Brand" list="${side}DlBrand">
+    <label>Tyre ki tadaad</label><input id="${side}Qty" type="number" min="0" max="40" inputmode="numeric">
+    <label>Size</label><input id="${side}Size" list="${side}DlSize"><div id="${side}Sizes" class="chips"></div>
+    <label>Brand</label><input id="${side}Brand" list="${side}DlBrand"><div id="${side}Brands" class="chips"></div>
     <label>Pattern</label><input id="${side}Pattern" list="${side}DlPattern">
     <label>Load index</label><input id="${side}Li" list="${side}DlLi">
+    <button type="button" id="${side}MixBtn" style="margin-top:10px">Koi tyre alag brand ka hai?</button>
+    <div id="${side}Mix" hidden></div>
     <datalist id="${side}DlSize"></datalist><datalist id="${side}DlBrand"></datalist>
     <datalist id="${side}DlPattern"></datalist><datalist id="${side}DlLi"></datalist>`);
-  $(side + 'Size').addEventListener('input', suggest);
+  $(side + 'Size').addEventListener('input', () => { if (side === 'front') followFront(); paint(); });
+  $(side + 'Brand').addEventListener('input', paint);
+  $(side + 'Qty').addEventListener('input', () => { if (!$(side + 'Mix').hidden) drawMix(side); drawLayout(); });
+  $(side + 'MixBtn').onclick = () => {
+    if ($(side + 'Mix').hidden) { $(side + 'Mix').hidden = false; $(side + 'MixBtn').textContent = 'Sab ek hi brand'; drawMix(side); }
+    else closeMix(side);
+  };
+}
+// Aagay ka size likhein to peechay bhi wahi aa jata hai
+function followFront() {
+  if (!$('rearSize').value || $('rearSize').value === lastFront) $('rearSize').value = $('frontSize').value;
+  lastFront = $('frontSize').value;
+}
+function positions(side, n) {
+  if (n === 2) return ['Left', 'Right'];
+  if (side === 'rear' && n % 4 === 0) return Array.from({ length: n }, (_, i) =>
+    (n > 4 ? `Axle ${Math.floor(i / 4) + 1} ` : '') + ['Left bahar', 'Left andar', 'Right andar', 'Right bahar'][i % 4]);
+  return Array.from({ length: n }, (_, i) => 'Tyre ' + (i + 1));
+}
+const readMix = side => [...$(side + 'Mix').querySelectorAll('input')].map(i => i.value.trim());
+function drawMix(side, values = readMix(side)) {
+  $(side + 'Mix').innerHTML = positions(side, qty(side)).map((p, i) =>
+    `<label>${p}</label><input list="${side}DlBrand" placeholder="Upar wala brand" value="${esc(values[i] || '')}">`).join('');
+}
+function closeMix(side) {
+  $(side + 'Mix').hidden = true; $(side + 'Mix').textContent = '';
+  $(side + 'MixBtn').textContent = 'Koi tyre alag brand ka hai?';
+}
+function drawDiagram() {
+  const f = qty('front'), r = qty('rear');
+  const axle = n => `<div class="axle"><span>${'<i></i>'.repeat(Math.floor(n / 2))}</span><b></b><span>${'<i></i>'.repeat(Math.ceil(n / 2))}</span></div>`;
+  let html = f ? axle(f) : '';
+  const step = r > 2 ? 4 : 2;
+  for (let left = r; left > 0; left -= step) html += axle(Math.min(step, left));
+  $('diagram').innerHTML = html + `Aagay ${f} · Peechay ${r} · Kul ${f + r} tyre`;
+}
+function drawLayout() {
+  $('layoutBox').hidden = cat !== 'TBR';
+  $('layouts').textContent = '';
+  for (const n of [6, 10, 14, 18, 22]) chip('layouts', n + ' wheeler', qty('front') + qty('rear') === n, () => setQty(2, n - 2));
+  drawDiagram();
+}
+function setQty(f, r) {
+  $('frontQty').value = f; $('rearQty').value = r;
+  for (const side of ['front', 'rear']) if (!$(side + 'Mix').hidden) drawMix(side);
+  drawLayout();
 }
 
-const options = a => a.map(v => `<option value="${esc(v)}">`).join('');
-const types = () => uniq([...DEFAULTS[cat].types, ...custom[cat], ...records.filter(r => r.cat === cat).map(r => r.type)]);
-const isBus = () => /bus|coach|coaster/i.test($('type').value);
-
-function suggest() {
+const typeNames = () => names([...Object.keys(TYPES[cat]), ...custom[cat], ...records.filter(r => r.cat === cat).map(r => r.type)]);
+function paint() {
   const mine = records.filter(r => r.cat === cat);
   const tyres = mine.flatMap(r => [r.front, r.rear]);
   const type = $('type').value;
-  const sizes = mine.filter(r => r.type === type).flatMap(r => [r.front.size, r.rear.size]);
-  if (cat === 'TBR' && isBus()) sizes.push(...DEFAULTS.TBR.sizes);
+  chips('types', typeNames(), type, chooseType);
+  chip('types', '+ Aur', false, addType);
+  const used = mine.filter(r => r.type === type).flatMap(r => [r.front.size, r.rear.size]);
+  const sizes = type ? names([...used, ...(TYPES[cat][type]?.[1] || [])]) : [];
+  const brands = names(tyres.flatMap(t => [t.brand, ...(t.mix || [])]));
   for (const side of ['front', 'rear']) {
     const size = $(side + 'Size').value.trim().toUpperCase();
-    $(side + 'DlSize').innerHTML = options(uniq(sizes));
-    $(side + 'DlBrand').innerHTML = options(uniq(tyres.map(t => t.brand)));
-    $(side + 'DlPattern').innerHTML = options(uniq(tyres.filter(t => t.size === size).map(t => t.pattern)));
-    $(side + 'DlLi').innerHTML = options(uniq(tyres.filter(t => t.size === size).map(t => t.li)));
+    chips(side + 'Sizes', sizes, $(side + 'Size').value, v => {
+      $(side + 'Size').value = v; if (side === 'front') followFront(); paint();
+    });
+    chips(side + 'Brands', brands, $(side + 'Brand').value, v => { $(side + 'Brand').value = v; paint(); });
+    $(side + 'DlSize').innerHTML = options(sizes);
+    $(side + 'DlBrand').innerHTML = options(brands);
+    $(side + 'DlPattern').innerHTML = options(names(tyres.filter(t => t.size === size).map(t => t.pattern)));
+    $(side + 'DlLi').innerHTML = options(names(tyres.filter(t => t.size === size).map(t => t.li)));
   }
-  $('transBox').hidden = !isBus();
-  $('dlTrans').innerHTML = options(uniq(records.map(r => r.transporter)));
-  $('dlPlace').innerHTML = options(uniq(records.map(r => r.place)));
+  $('dlSurv').innerHTML = options(names(records.map(r => r.surveyor)));
+  $('dlCity').innerHTML = options(names(['Karachi', 'Lahore', 'Faisalabad', 'Multan', 'Hyderabad', ...records.map(r => r.city)]));
+  $('dlRoute').innerHTML = options(names(records.map(r => r.route)));
+  $('dlLoading').innerHTML = options(names(['Passenger', 'Intercity Cargo', 'Light Load', 'Heavy Load', ...records.map(r => r.loading)]));
 }
-function fillTypes(selected) {
-  $('type').innerHTML = '<option value="">Chunein</option>' + types().map(t => `<option>${esc(t)}</option>`).join('');
-  $('type').value = selected || '';
+// Pichli entry wali tadaad aur size khud aa jate hain
+function chooseType(name) {
+  $('type').value = name;
+  const last = records.filter(r => r.cat === cat && r.type === name).pop();
+  const total = TYPES[cat][name]?.[0] || (cat === 'TBR' ? 6 : 4);
+  setQty(last ? last.front.qty : 2, last ? last.rear.qty : total - 2);
+  $('frontSize').value = lastFront = last?.front.size || '';
+  $('rearSize').value = last?.rear.size || '';
+  paint();
 }
 function setCat(c) {
   cat = c;
   $('TBR').classList.toggle('on', c === 'TBR');
   $('PCR').classList.toggle('on', c === 'PCR');
-  fillTypes(); suggest();
+  $('type').value = '';
+  $('frontSize').value = $('rearSize').value = lastFront = '';
+  setQty(2, c === 'TBR' ? 4 : 2);
+  paint();
 }
-const wrongForPcr = (type, sizes) =>
-  /truck|trailer|bus|coach/i.test(type) || sizes.some(s => /R\s*(19\.5|20|22\.5|24|24\.5)$/i.test(s));
-
-$('TBR').onclick = () => setCat('TBR');
-$('PCR').onclick = () => setCat('PCR');
-$('type').onchange = suggest;
-$('addType').onclick = () => {
-  const name = (prompt('Nayi vehicle type ka naam') || '').trim();
+const wrongForPcr = (type, sizes) => /truck|trailer|bus|coach|coaster|mazda|dumper|bowser|tanker/i.test(type) ||
+  sizes.some(s => /R\s*(17\.5|19\.5|22\.5|24\.5)$|^\d{1,2}(\.\d\d)?\s*R\s*(20|24)$/i.test(s));
+function addType() {
+  const name = (prompt('Nayi gaari type ka naam') || '').trim();
   if (!name) return;
   if (cat === 'PCR' && wrongForPcr(name, [])) return alert('Yeh TBR ki gaari hai, PCR mein add nahi hogi.');
-  custom[cat] = uniq([...custom[cat], name]);
+  custom[cat] = names([...custom[cat], name]);
   try { localStorage.setItem('types', JSON.stringify(custom)); } catch (e) {}
-  fillTypes(name); suggest();
-};
+  chooseType(typeNames().find(t => t.toLowerCase() === name.toLowerCase()));
+}
+$('TBR').onclick = () => setCat('TBR');
+$('PCR').onclick = () => setCat('PCR');
 $('copy').onclick = () => {
   for (const k of ['Size', 'Brand', 'Pattern', 'Li']) $('rear' + k).value = $('front' + k).value;
-  suggest();
-};
-$('gps').onclick = () => {
-  $('coords').textContent = 'Location li ja rahi hai...';
-  navigator.geolocation.getCurrentPosition(
-    p => { coords = p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6); $('coords').textContent = coords; },
-    () => { $('coords').textContent = 'Location nahi mili. GPS on karein aur dobara try karein.'; },
-    { enableHighAccuracy: true, timeout: 60000 });
+  paint();
 };
 
 // Picture ko chota kar ke save karte hain
@@ -106,25 +189,111 @@ async function shrink(file) {
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.7);
 }
-const tyre = s => ({
-  qty: $(s + 'Qty').value,
-  size: $(s + 'Size').value.trim().toUpperCase(),
-  brand: $(s + 'Brand').value.trim(),
-  pattern: $(s + 'Pattern').value.trim().toUpperCase(),
-  li: $(s + 'Li').value.trim()
-});
+function tyre(side) {
+  const t = {
+    qty: $(side + 'Qty').value,
+    size: $(side + 'Size').value.trim().toUpperCase(),
+    brand: $(side + 'Brand').value.trim(),
+    pattern: $(side + 'Pattern').value.trim().toUpperCase(),
+    li: $(side + 'Li').value.trim()
+  };
+  const mix = readMix(side);
+  if (mix.some(Boolean)) t.mix = mix;
+  return t;
+}
+
+// Shift lock
+const SHIFT = ['surveyor', 'city', 'place', 'transporter'];
+let shift = {};
+try { shift = JSON.parse(localStorage.getItem('day')) || {}; } catch (e) {}
+const locked = () => shift.locked && shift.date === today();
+const saveShift = () => { try { localStorage.setItem('day', JSON.stringify(shift)); } catch (e) {} };
+const showDate = d => d.split('-').reverse().join('-');
+const areaNames = () => names(['Yousuf Goth', 'Sohrab Goth', ...saved.areas, ...records.map(r => r.place)]);
+const transportersOf = area => names([...(saved.transporters[area.toLowerCase()] || []),
+  ...records.filter(r => String(r.place || '').toLowerCase() === area.toLowerCase()).map(r => r.transporter)]);
+
+function setArea(area) {
+  if (!editing && area !== $('place').value) { $('transporter').value = ''; coords = ''; $('coords').textContent = ''; }
+  $('place').value = area;
+  drawShiftChips();
+}
+function drawShiftChips() {
+  const area = $('place').value;
+  chips('areas', areaNames(), area, setArea);
+  chip('areas', '+ Naya area', false, () => {
+    const name = (prompt('Naye area ka naam') || '').trim();
+    if (!name) return;
+    saved.areas = names([...saved.areas, name]); keepLists();
+    setArea(areaNames().find(a => a.toLowerCase() === name.toLowerCase()));
+  });
+  if (!area) { $('transporters').textContent = 'Pehle area chunein'; return; }
+  const pick = t => { $('transporter').value = t; drawShiftChips(); };
+  chips('transporters', ['', ...transportersOf(area)], $('transporter').value, pick);
+  chip('transporters', '+ Naya transporter', false, () => {
+    const name = (prompt(area + ' ke naye transporter ka naam') || '').trim();
+    if (!name) return;
+    const key = area.toLowerCase();
+    saved.transporters[key] = names([...(saved.transporters[key] || []), name]); keepLists();
+    pick(transportersOf(area).find(t => t.toLowerCase() === name.toLowerCase()));
+  });
+}
+function openShift(open) {
+  $('shiftBox').hidden = !open; $('shiftBar').hidden = open;
+  $('vehicle').hidden = open && !editing;
+  $('lock').hidden = !!editing;
+  $('shiftLegend').textContent = editing ? 'Is record ki detail' : 'Shift';
+  $('shiftText').textContent = ['🔒 ' + showDate(today()), shift.place, shift.city, shift.transporter, shift.surveyor, shift.coords && '📍'].filter(Boolean).join(' · ');
+  $('coords').textContent = coords;
+  if (open) drawShiftChips();
+}
+function fillShift() {
+  for (const k of SHIFT) $(k).value = shift[k] || '';
+  if (shift.date !== today()) $('transporter').value = '';
+  coords = locked() ? shift.coords || '' : '';
+  openShift(!locked());
+}
+const locate = (done, fail) => navigator.geolocation.getCurrentPosition(
+  p => done(p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6)), fail, { enableHighAccuracy: true, timeout: 60000 });
+$('gps').onclick = () => {
+  $('coords').textContent = 'Location li ja rahi hai...';
+  locate(c => { coords = c; $('coords').textContent = c; },
+    () => { $('coords').textContent = 'Location nahi mili. GPS on karein aur dobara try karein.'; });
+};
+$('lock').onclick = () => {
+  if (!['surveyor', 'city', 'place'].every(k => $(k).value.trim())) return alert('Surveyor, City aur Area zaroori hain.');
+  shift = { locked: true, date: today(), coords };
+  for (const k of SHIFT) shift[k] = $(k).value.trim();
+  saveShift(); openShift(false); scrollTo(0, 0);
+  const mine = shift;
+  if (!coords) locate(c => {
+    if (shift !== mine) return;
+    shift.coords = c; saveShift();
+    if (!editing && $('shiftBox').hidden) { coords = c; openShift(false); }
+  }, () => {});
+};
+$('shiftEdit').onclick = () => openShift(true);
+
 function resetForm() {
-  const place = $('place').value;
-  $('form').reset(); $('place').value = place;
-  coords = ''; editing = null; $('coords').textContent = '';
+  const type = $('type').value;
+  editing = null;
+  $('form').reset();
   $('cancel').hidden = true;
-  setCat(cat);
+  closeMix('front'); closeMix('rear');
+  fillShift();
+  if (type) chooseType(type); else setCat(cat);
 }
 $('cancel').onclick = resetForm;
 
 $('form').onsubmit = async e => {
   e.preventDefault();
+  if (!editing && !locked() && $('shiftBox').hidden) fillShift();
+  if (!editing && !$('shiftBox').hidden) return alert('Pehle shift lock karein.');
   const front = tyre('front'), rear = tyre('rear'), type = $('type').value;
+  const number = $('number').value.trim().toUpperCase();
+  if (!type) return alert('Gaari ki type chunein.');
+  if (!number) return alert('Gaari number likhein.');
+  if (front.qty === '' || rear.qty === '') return alert('Tyre ki tadaad likhein.');
   if (cat === 'PCR' && wrongForPcr(type, [front.size, rear.size])) return alert('PCR mein truck/bus ki type ya size nahi ho sakti.');
   $('save').disabled = true;
   try {
@@ -132,15 +301,15 @@ $('form').onsubmit = async e => {
     const rec = {
       id: editing ? editing.id : Date.now() + '-' + Math.random().toString(36).slice(2, 7),
       date: editing ? editing.date : today(),
-      cat, type, number: $('number').value.trim().toUpperCase(),
-      transporter: isBus() ? $('transporter').value.trim() : '',
+      cat, type, number,
       front, rear, load: $('load').value, pax: $('pax').value,
-      place: $('place').value.trim(), coords,
+      coords: editing ? coords : shift.coords || coords,
+      ...Object.fromEntries([...SHIFT, 'route', 'contact', 'speed', 'loading', 'note'].map(k => [k, $(k).value.trim()])),
       photo: file ? await shrink(file) : (editing ? editing.photo : '')
     };
     await tx('readwrite', s => s.put(rec));
     records = await tx('readonly', s => s.getAll());
-    resetForm();
+    resetForm(); scrollTo(0, 0);
     alert('Save ho gaya: ' + rec.number);
   } catch (err) {
     alert('Save nahi hua: ' + (err && err.message || err));
@@ -152,18 +321,22 @@ $('form').onsubmit = async e => {
 const filtered = () => records.filter(r =>
   (!$('fDate').value || r.date === $('fDate').value) &&
   (!$('fTrans').value || r.transporter === $('fTrans').value)
-).sort((a, b) => b.date.localeCompare(a.date) || a.transporter.localeCompare(b.transporter));
+).sort((a, b) => b.date.localeCompare(a.date) || String(a.transporter || '').localeCompare(String(b.transporter || '')));
+const mixText = (side, t) => t.mix ? positions(side, t.mix.length).map((p, i) => t.mix[i] && p + ': ' + t.mix[i]).filter(Boolean).join(', ') : '';
 
 function render() {
   const sel = $('fTrans').value;
-  $('fTrans').innerHTML = '<option value="">Sab</option>' + uniq(records.map(r => r.transporter)).map(t => `<option>${esc(t)}</option>`).join('');
+  $('fTrans').innerHTML = '<option value="">Sab</option>' + names(records.map(r => r.transporter)).sort().map(t => `<option>${esc(t)}</option>`).join('');
   $('fTrans').value = sel;
   const rows = filtered();
   $('count').textContent = rows.length + ' gaarian';
+  const join = (...a) => esc(a.filter(Boolean).join(' · '));
   const line = t => esc([t.qty + ' tyre', t.size, t.brand, t.pattern, t.li].filter(Boolean).join(' · '));
   $('cards').innerHTML = rows.map(r => `<div class="card">
-    <b>${esc(r.number)}</b> — ${esc(r.type)} (${r.cat})<br>${esc(r.date)} · ${esc(r.transporter)} · ${esc(r.place)}<br>
-    Aagay: ${line(r.front)}<br>Peechay: ${line(r.rear)}
+    <b>${esc(r.number)}</b> — ${esc(r.type)} (${r.cat})<br>${join(r.date, r.surveyor, r.transporter, r.city, r.place)}<br>
+    Aagay: ${line(r.front)}${r.front.mix ? esc(' (alag — ' + mixText('front', r.front) + ')') : ''}<br>Peechay: ${line(r.rear)}${r.rear.mix ? esc(' (alag — ' + mixText('rear', r.rear) + ')') : ''}
+    ${r.route || r.contact || r.speed || r.loading ? '<br>' + join(r.route, r.contact, r.speed && r.speed + ' km/h', r.loading) : ''}
+    ${r.note ? '<br>Note: ' + esc(r.note) : ''}
     ${r.photo ? `<img src="${esc(r.photo)}" alt="">` : ''}
     <button data-edit="${esc(r.id)}">Edit</button><button data-del="${esc(r.id)}">Delete</button></div>`).join('');
 }
@@ -176,22 +349,33 @@ $('cards').onclick = async e => {
   }
   if (edit) {
     const r = records.find(x => x.id === edit);
-    show(false); setCat(r.cat); editing = r;
+    show('form'); editing = r; setCat(r.cat);
     $('type').value = r.type;
-    for (const k of ['number', 'transporter', 'load', 'pax', 'place']) $(k).value = r[k];
-    for (const s of ['front', 'rear'])
-      for (const [k, v] of [['Qty', 'qty'], ['Size', 'size'], ['Brand', 'brand'], ['Pattern', 'pattern'], ['Li', 'li']]) $(s + k).value = r[s][v];
-    coords = r.coords; $('coords').textContent = coords;
-    $('cancel').hidden = false; suggest(); scrollTo(0, 0);
+    for (const k of [...SHIFT, 'number', 'load', 'pax', 'route', 'contact', 'speed', 'loading', 'note']) $(k).value = r[k] || '';
+    coords = r.coords || '';
+    closeMix('front'); closeMix('rear');
+    setQty(r.front.qty, r.rear.qty);
+    for (const s of ['front', 'rear']) {
+      for (const [k, v] of [['Size', 'size'], ['Brand', 'brand'], ['Pattern', 'pattern'], ['Li', 'li']]) $(s + k).value = r[s][v] || '';
+      if (r[s].mix) { $(s + 'Mix').hidden = false; $(s + 'MixBtn').textContent = 'Sab ek hi brand'; drawMix(s, r[s].mix); }
+    }
+    lastFront = $('frontSize').value;
+    $('cancel').hidden = false;
+    openShift(true); paint(); scrollTo(0, 0);
   }
 };
-function show(list) {
-  $('list').hidden = !list; $('form').hidden = list;
-  $('tabList').classList.toggle('on', list); $('tabForm').classList.toggle('on', !list);
-  if (list) render();
+function show(tab) {
+  for (const [section, button] of [['form', 'tabForm'], ['list', 'tabList'], ['report', 'tabReport']]) {
+    $(section).hidden = section !== tab;
+    $(button).classList.toggle('on', section === tab);
+  }
+  if (tab === 'form' && !editing && !locked() && $('shiftBox').hidden) fillShift();
+  if (tab === 'list') render();
+  if (tab === 'report') renderReport();
 }
-$('tabForm').onclick = () => show(false);
-$('tabList').onclick = () => show(true);
+$('tabForm').onclick = () => show('form');
+$('tabList').onclick = () => show('list');
+$('tabReport').onclick = () => show('report');
 $('fDate').onchange = $('fTrans').onchange = render;
 
 function download(name, text, mime) {
@@ -206,19 +390,23 @@ const cell = v => {
   return '"' + s.replace(/"/g, '""') + '"';
 };
 $('csv').onclick = () => {
-  const head = ['Date','Transporter','Gaari number','Category','Type','Front qty','Front size','Front brand','Front pattern','Front LI','Rear qty','Rear size','Rear brand','Rear pattern','Rear LI','Load kg','Passengers','Location','GPS'];
+  const head = ['Date','Surveyor','City','Area','Transporter','Gaari number','Category','Type','Route','Contact','Speed','Loading','Front qty','Front size','Front brand','Front pattern','Front LI','Rear qty','Rear size','Rear brand','Rear pattern','Rear LI','Load kg','Passengers','Note','GPS','Front alag brand','Rear alag brand'];
+  const phone = v => /^0\d{10}$/.test(v || '') ? v.slice(0, 4) + '-' + v.slice(4) : v;
   const t = x => [x.qty, x.size, x.brand, x.pattern, x.li];
-  const rows = filtered().map(r => [r.date, r.transporter, r.number, r.cat, r.type, ...t(r.front), ...t(r.rear), r.load, r.pax, r.place, r.coords]);
+  const rows = filtered().map(r => [r.date, r.surveyor, r.city, r.place, r.transporter, r.number, r.cat, r.type, r.route, phone(r.contact), r.speed, r.loading, ...t(r.front), ...t(r.rear), r.load, r.pax, r.note, r.coords, mixText('front', r.front), mixText('rear', r.rear)]);
   download('tyre-survey-' + today() + '.csv', '\ufeff' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
 };
-$('backup').onclick = () => download('tyre-backup-' + today() + '.json', JSON.stringify({ records, custom }), 'application/json');
+$('backup').onclick = () => download('tyre-backup-' + today() + '.json', JSON.stringify({ records, custom, lists: saved }), 'application/json');
 $('restoreBtn').onclick = () => $('restore').click();
 $('restore').onchange = async () => {
   try {
     const data = JSON.parse(await $('restore').files[0].text());
     const good = data.records.filter(r => r.id && r.date && r.front && r.rear && (r.cat === 'TBR' || r.cat === 'PCR'));
     await tx('readwrite', s => { good.forEach(r => s.put(r)); });
-    for (const c of ['TBR', 'PCR']) custom[c] = uniq([...custom[c], ...(data.custom?.[c] || [])]);
+    for (const c of ['TBR', 'PCR']) custom[c] = names([...custom[c], ...(data.custom?.[c] || [])]);
+    saved.areas = names([...saved.areas, ...(data.lists?.areas || [])]);
+    for (const [k, v] of Object.entries(data.lists?.transporters || {})) saved.transporters[k] = names([...(saved.transporters[k] || []), ...v]);
+    keepLists();
     localStorage.setItem('types', JSON.stringify(custom));
     records = await tx('readonly', s => s.getAll());
     render(); alert(good.length + ' record wapas aa gaye.');
@@ -231,7 +419,82 @@ $('restore').onchange = async () => {
     db = await open();
     records = await tx('readonly', s => s.getAll());
   } catch (e) { alert('Phone ka storage nahi khul raha. Chrome mein (incognito ke baghair) kholein.'); }
+  fillShift();
   setCat('TBR');
   if (navigator.storage?.persist) navigator.storage.persist();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 })();
+
+// Report
+const NONE = 'Nahi likha';
+const LABEL = { brand: 'Brand', size: 'Size', city: 'City', area: 'Area', transporter: 'Transporter', route: 'Route', type: 'Gaari type', pattern: 'Pattern' };
+const GROUPS = [['brand'], ['size'], ['city'], ['route'], ['brand', 'size', 'city'], ['city', 'brand', 'size'],
+  ['route', 'brand', 'size'], ['type', 'brand', 'size'], ['brand', 'pattern'], ['area', 'brand', 'size'], ['transporter', 'brand', 'size']];
+const FILTERS = [['rCity', 'city'], ['rRoute', 'route'], ['rBrand', 'brand'], ['rSize', 'size'], ['rArea', 'area'], ['rTrans', 'transporter']];
+$('rGroup').innerHTML = GROUPS.map((g, i) => `<option value="${i}">${g.map(d => LABEL[d]).join(' + ')}</option>`).join('');
+
+// Har tyre apne brand mein gina jata hai
+const tyreRows = () => records.flatMap(r => [r.front, r.rear].flatMap(t => {
+  const main = String(t.brand || NONE), count = new Map();
+  for (let i = 0; i < Math.min(40, Number(t.qty) || 0); i++) {
+    const brand = String(t.mix?.[i] || main);
+    count.set(brand, (count.get(brand) || 0) + 1);
+  }
+  return [...count].map(([brand, qty]) => ({
+    id: r.id, date: r.date, cat: r.cat, qty, brand,
+    type: String(r.type || NONE), city: String(r.city || r.place || NONE), route: String(r.route || NONE),
+    area: String(r.place || NONE), transporter: String(r.transporter || NONE), size: String(t.size || NONE),
+    pattern: brand.toLowerCase() === main.toLowerCase() ? String(t.pattern || NONE) : NONE
+  }));
+}));
+
+// "linglong" aur "Linglong" ek hi ginte hain
+function pick(id, list) {
+  const names = new Map();
+  list.forEach(v => { if (!names.has(v.toLowerCase())) names.set(v.toLowerCase(), v); });
+  const current = $(id).value;
+  $(id).innerHTML = '<option value="">Sab</option>' + [...names].sort((a, b) => a[1].localeCompare(b[1]))
+    .map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  $(id).value = names.has(current) ? current : '';
+}
+
+let summary = [];
+function renderReport() {
+  const all = tyreRows();
+  const seen = new Map();
+  for (const x of all) for (const d of Object.keys(LABEL)) {
+    const k = d + '|' + x[d].toLowerCase();
+    if (!seen.has(k)) seen.set(k, x[d]);
+    x[d] = seen.get(k);
+  }
+  for (const [id, key] of FILTERS) pick(id, all.map(x => x[key]));
+  const rows = all.filter(x =>
+    (!$('rFrom').value || x.date >= $('rFrom').value) &&
+    (!$('rTo').value || x.date <= $('rTo').value) &&
+    (!$('rCat').value || x.cat === $('rCat').value) &&
+    FILTERS.every(([id, key]) => !$(id).value || x[key].toLowerCase() === $(id).value));
+  const dims = GROUPS[$('rGroup').value];
+  const total = rows.reduce((sum, x) => sum + x.qty, 0);
+  const groups = new Map();
+  for (const x of rows) {
+    const key = JSON.stringify(dims.map(d => x[d].toLowerCase()));
+    if (!groups.has(key)) groups.set(key, { names: dims.map(d => x[d]), qty: 0, ids: new Set() });
+    const g = groups.get(key);
+    g.qty += x.qty; g.ids.add(x.id);
+  }
+  summary = [...groups.values()].sort((a, b) => b.qty - a.qty)
+    .map(g => [...g.names, g.qty, g.ids.size, Math.round(g.qty * 100 / total)]);
+  const count = key => new Set(rows.filter(x => x[key] !== NONE).map(x => x[key].toLowerCase())).size;
+  $('kpis').innerHTML = [['Tyre', total], ['Gaarian', new Set(rows.map(x => x.id)).size], ['Brands', count('brand')], ['Sizes', count('size')]]
+    .map(([name, v]) => `<div>${name}<b>${v}</b></div>`).join('');
+  $('rRows').innerHTML = summary.length ? summary.map(row => {
+    const [qty, vehicles, pct] = row.slice(-3);
+    return `<div class="card"><div class="line"><b>${esc(row.slice(0, -3).join(' · '))}</b><b>${qty}</b></div>
+      <small>${vehicles} gaarian · ${pct}%</small><div class="bar"><i style="width:${pct}%"></i></div></div>`;
+  }).join('') : '<p>Is filter mein koi record nahi.</p>';
+}
+for (const id of ['rFrom', 'rTo', 'rCat', 'rGroup', ...FILTERS.map(f => f[0])]) $(id).onchange = renderReport;
+$('rCsv').onclick = () => {
+  const head = [...GROUPS[$('rGroup').value].map(d => LABEL[d]), 'Tyres', 'Gaarian', 'Percent'];
+  download('tyre-report-' + today() + '.csv', '\ufeff' + [head, ...summary].map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
+};
