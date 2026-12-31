@@ -171,7 +171,8 @@ function paint() {
   const mine = records.filter(r => r.cat === cat);
   const tyres = mine.flatMap(r => sidesOf(r).map(x => x[1]));
   const type = $('type').value;
-  chips('types', typeNames(), type, chooseType);
+  chips('types', typeNames(), type, pickType);
+  $('vehicleTitle').textContent = type + ' · ' + cat;
   chip('types', '+ Aur', false, addType);
   const used = mine.filter(r => r.type === type).flatMap(r => sidesOf(r).map(x => x[1].size));
   const sizes = type ? names([...used, ...(TYPES[cat][type]?.[1] || [])]) : [];
@@ -221,10 +222,17 @@ function addType() {
   if (cat === 'PCR' && wrongForPcr(name, [])) return alert('Yeh TBR ki gaari hai, PCR mein add nahi hogi.');
   custom[cat] = names([...custom[cat], name]);
   try { localStorage.setItem('types', JSON.stringify(custom)); } catch (e) {}
-  chooseType(typeNames().find(t => t.toLowerCase() === name.toLowerCase()));
+  pickType(typeNames().find(t => t.toLowerCase() === name.toLowerCase()));
 }
-$('TBR').onclick = () => setCat('TBR');
-$('PCR').onclick = () => setCat('PCR');
+// Edit mein sirf type ka naam badalta hai, tyre detail waisi hi rehti hai
+function pickType(name) {
+  if (!editing) return chooseType(name);
+  $('type').value = name; paint();
+}
+for (const c of ['TBR', 'PCR']) $(c).onclick = () => {
+  if (pickedCat === c) return;
+  pickedCat = c; setCat(c); openShift(true);
+};
 function copyForm(from, to) {
   for (const k of ['Size', 'Brand', 'Pattern', 'Li']) $(to + k).value = $(from + k).value;
 }
@@ -249,55 +257,75 @@ function tyre(side) {
 }
 
 // Shift lock
-const SHIFT = ['surveyor', 'city', 'place', 'transporter'];
-let shift = {};
+const SHIFT = ['surveyor', 'city', 'place'];
+let shift = {}, pickedCat = '', useTrans = false;
 try { shift = JSON.parse(localStorage.getItem('day')) || {}; } catch (e) {}
-const locked = () => shift.locked && shift.date === today();
+// on = jis din lock kiya. Agle din dobara lock karna hota hai.
+const locked = () => Boolean(shift.locked && shift.on === today() && shift.type);
 const saveShift = () => { try { localStorage.setItem('day', JSON.stringify(shift)); } catch (e) {} };
-const showDate = d => d.split('-').reverse().join('-');
+const showDate = d => String(d).split('-').reverse().join('-');
+const low = v => String(v || '').toLowerCase();
 const areaNames = () => names(['Yousuf Goth', 'Sohrab Goth', ...saved.areas, ...records.map(r => r.place)]);
-const transportersOf = area => names([...(saved.transporters[area.toLowerCase()] || []),
-  ...records.filter(r => String(r.place || '').toLowerCase() === area.toLowerCase()).map(r => r.transporter)]);
+const transportersOf = area => names([...(saved.transporters[low(area)] || []),
+  ...records.filter(r => low(r.place) === low(area)).map(r => r.transporter)]);
 
 function setArea(area) {
-  if (!editing && area !== $('place').value) { $('transporter').value = ''; coords = ''; $('coords').textContent = ''; }
+  if (!editing && area !== $('place').value) { coords = ''; $('coords').textContent = ''; }
   $('place').value = area;
   drawShiftChips();
 }
 function drawShiftChips() {
-  const area = $('place').value;
-  chips('areas', areaNames(), area, setArea);
+  chips('areas', areaNames(), $('place').value, setArea);
   chip('areas', '+ Naya area', false, () => {
     const name = (prompt('Naye area ka naam') || '').trim();
     if (!name) return;
     saved.areas = names([...saved.areas, name]); keepLists();
-    setArea(areaNames().find(a => a.toLowerCase() === name.toLowerCase()));
+    setArea(areaNames().find(a => low(a) === low(name)));
   });
-  if (!area) { $('transporters').textContent = 'Pehle area chunein'; return; }
-  const pick = t => { $('transporter').value = t; drawShiftChips(); };
-  chips('transporters', ['', ...transportersOf(area)], $('transporter').value, pick);
-  chip('transporters', '+ Naya transporter', false, () => {
-    const name = (prompt(area + ' ke naye transporter ka naam') || '').trim();
-    if (!name) return;
-    const key = area.toLowerCase();
-    saved.transporters[key] = names([...(saved.transporters[key] || []), name]); keepLists();
-    pick(transportersOf(area).find(t => t.toLowerCase() === name.toLowerCase()));
-  });
+  for (const c of ['TBR', 'PCR']) $(c).classList.toggle('on', pickedCat === c);
+  $('transOn').classList.toggle('on', useTrans);
+  $('transOff').classList.toggle('on', !useTrans);
+}
+$('transOn').onclick = () => { useTrans = true; drawShiftChips(); };
+$('transOff').onclick = () => { useTrans = false; drawShiftChips(); };
+
+function drawTransporters() {
+  const list = transportersOf($('place').value);
+  chips('transporters', ['', ...list], $('transporter').value, t => { $('transporter').value = t; drawTransporters(); });
+  $('dlTrans').innerHTML = options(list);
+}
+$('transporter').addEventListener('input', drawTransporters);
+// Pichli gaari wala transporter khud aa jata hai
+function fillTransporter() {
+  const last = records.filter(r => low(r.place) === low(shift.place) && r.transporter).pop();
+  $('transporter').value = shift.useTrans ? shift.transporter ?? last?.transporter ?? '' : '';
+  drawTransporters();
 }
 function openShift(open) {
   $('shiftBox').hidden = !open; $('shiftBar').hidden = open;
   $('vehicle').hidden = open && !editing;
-  $('lock').hidden = !!editing;
+  for (const id of ['lock', 'catBox', 'transToggle']) $(id).hidden = !!editing;
+  $('typeBox').hidden = !editing && !pickedCat;
+  $('transBox').hidden = !editing && !shift.useTrans;
   $('shiftLegend').textContent = editing ? 'Is record ki detail' : 'Shift';
-  $('shiftText').textContent = ['🔒 ' + showDate(today()), shift.place, shift.city, shift.transporter, shift.surveyor, shift.coords && '📍'].filter(Boolean).join(' · ');
+  $('shiftText').textContent = ['🔒 ' + showDate(shift.date || today()), shift.surveyor, shift.city, shift.place, shift.cat, shift.type,
+    shift.useTrans && 'Transporter ON', shift.coords && '📍'].filter(Boolean).join(' · ');
   $('coords').textContent = coords;
   if (open) drawShiftChips();
 }
 function fillShift() {
-  for (const k of SHIFT) $(k).value = shift[k] || '';
-  if (shift.date !== today()) $('transporter').value = '';
-  coords = locked() ? shift.coords || '' : '';
+  const sameDay = shift.on === today();
+  $('date').value = sameDay ? shift.date : today();
+  $('surveyor').value = shift.surveyor || readAuth()?.user || '';
+  $('city').value = shift.city || '';
+  $('place').value = shift.place || '';
+  coords = sameDay ? shift.coords || '' : '';
+  useTrans = Boolean(shift.useTrans);
+  pickedCat = shift.cat || '';
+  setCat(shift.cat || 'TBR');
+  if (shift.type) chooseType(shift.type);
   openShift(!locked());
+  if (locked()) fillTransporter();
 }
 const locate = (done, fail) => navigator.geolocation.getCurrentPosition(
   p => done(p.coords.latitude.toFixed(6) + ',' + p.coords.longitude.toFixed(6)), fail, { enableHighAccuracy: true, timeout: 60000 });
@@ -307,10 +335,16 @@ $('gps').onclick = () => {
     () => { $('coords').textContent = 'Location nahi mili. GPS on karein aur dobara try karein.'; });
 };
 $('lock').onclick = () => {
-  if (!['surveyor', 'city', 'place'].every(k => $(k).value.trim())) return alert('Surveyor, City aur Area zaroori hain.');
-  shift = { locked: true, date: today(), coords };
+  const missing = [['date', 'Date'], ['surveyor', 'Surveyor Name'], ['city', 'City'], ['place', 'Area']]
+    .filter(([id]) => !$(id).value.trim()).map(x => x[1]);
+  if (!pickedCat) missing.push('Vehicle Category');
+  else if (!$('type').value) missing.push('Vehicle Type');
+  if (missing.length) return alert('Yeh baqi hai: ' + missing.join(', '));
+  const sameArea = shift.place === $('place').value;
+  shift = { locked: true, on: today(), date: $('date').value, cat, type: $('type').value, useTrans, coords,
+    transporter: sameArea ? shift.transporter : undefined };
   for (const k of SHIFT) shift[k] = $(k).value.trim();
-  saveShift(); openShift(false); scrollTo(0, 0);
+  saveShift(); openShift(false); fillTransporter(); scrollTo(0, 0);
   const mine = shift;
   if (!coords) locate(c => {
     if (shift !== mine) return;
@@ -318,19 +352,21 @@ $('lock').onclick = () => {
     if (!editing && $('shiftBox').hidden) { coords = c; openShift(false); }
   }, () => {});
 };
-$('shiftEdit').onclick = () => openShift(true);
+$('shiftEdit').onclick = () => { pickedCat = shift.cat; useTrans = Boolean(shift.useTrans); openShift(true); };
 
 function resetForm() {
-  const type = $('type').value;
   editing = null;
   $('form').reset();
   $('cancel').hidden = true;
   SIDES.forEach(closeMix);
   fillShift();
-  if (type) chooseType(type); else setCat(cat);
 }
 $('cancel').onclick = resetForm;
 
+function typedTransporter() {
+  const typed = $('transporter').value.trim();
+  return transportersOf($('place').value).find(t => low(t) === low(typed)) || typed;
+}
 $('form').onsubmit = async e => {
   e.preventDefault();
   if (!editing && !locked() && $('shiftBox').hidden) fillShift();
@@ -346,14 +382,16 @@ $('form').onsubmit = async e => {
     const file = $('photo').files[0];
     const rec = {
       id: editing ? editing.id : Date.now() + '-' + Math.random().toString(36).slice(2, 7),
-      date: editing ? editing.date : today(),
+      date: editing ? $('date').value || editing.date : shift.date,
       cat, type, number,
       front, rear, ...(right && { right }), load: $('load').value, pax: $('pax').value,
       coords: editing ? coords : shift.coords || coords,
       ...Object.fromEntries([...SHIFT, 'route', 'contact', 'speed', 'loading', 'note'].map(k => [k, $(k).value.trim()])),
+      transporter: editing || shift.useTrans ? typedTransporter() : '',
       photo: file ? await shrink(file) : (editing ? editing.photo : '')
     };
     await tx('readwrite', s => s.put(rec));
+    if (!editing && shift.useTrans) { shift.transporter = rec.transporter; saveShift(); }
     records = await tx('readonly', s => s.getAll());
     resetForm(); scrollTo(0, 0);
     alert('Save ho gaya: ' + rec.number);
@@ -397,7 +435,8 @@ $('cards').onclick = async e => {
     const r = records.find(x => x.id === edit);
     show('form'); editing = r; setCat(r.cat);
     $('type').value = r.type;
-    for (const k of [...SHIFT, 'number', 'load', 'pax', 'route', 'contact', 'speed', 'loading', 'note']) $(k).value = r[k] || '';
+    $('date').value = r.date;
+    for (const k of [...SHIFT, 'transporter', 'number', 'load', 'pax', 'route', 'contact', 'speed', 'loading', 'note']) $(k).value = r[k] || '';
     coords = r.coords || '';
     const forms = { front: r.front, rear: r.rear, right: r.right };
     if (r.cat === 'TBR' && !r.right) [forms.rear, forms.right] = splitRear(r.rear);
@@ -411,7 +450,7 @@ $('cards').onclick = async e => {
     lastSize.front = $('frontSize').value; lastSize.rear = $('rearSize').value;
     drawLayout();
     $('cancel').hidden = false;
-    openShift(true); paint(); scrollTo(0, 0);
+    openShift(true); paint(); drawTransporters(); scrollTo(0, 0);
   }
 };
 function show(tab) {
@@ -474,10 +513,58 @@ $('restore').onchange = async () => {
     records = await tx('readonly', s => s.getAll());
   } catch (e) { alert('Phone ka storage nahi khul raha. Chrome mein (incognito ke baghair) kholein.'); }
   fillShift();
-  setCat('TBR');
   if (navigator.storage?.persist) navigator.storage.persist();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 })();
+
+// Login: sirf is phone par app ka taala. Password public code mein nahi hota.
+function readAuth() {
+  try { return JSON.parse(localStorage.getItem('auth')); } catch (e) { return null; }
+}
+async function hashPassword(password, salt) {
+  const text = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', text.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: text.encode(salt), iterations: 100000 }, key, 256);
+  return btoa(String.fromCharCode(...new Uint8Array(bits)));
+}
+function showLogin() {
+  const auth = readAuth();
+  let inside = false;
+  try { inside = Boolean(auth) && sessionStorage.getItem('in') === '1'; } catch (e) {}
+  $('login').hidden = inside;
+  $('loginTitle').textContent = auth ? 'Login' : 'Apna login banayen';
+  $('loginBtn').textContent = auth ? 'Login' : 'Login banayen';
+  $('pass2Box').hidden = Boolean(auth);
+  $('loginHint').textContent = auth ? '' : 'Username aur password khud rakhein aur kahin likh lein.';
+}
+$('showPass').onchange = () => { $('pass').type = $('pass2').type = $('showPass').checked ? 'text' : 'password'; };
+$('loginForm').onsubmit = async e => {
+  e.preventDefault();
+  const user = $('user').value.trim(), pass = $('pass').value;
+  let auth = readAuth();
+  try {
+    if (!auth) {
+      if (!user || pass.length < 4) return alert('Username aur kam az kam 4 harf ka password likhein.');
+      if (pass !== $('pass2').value) return alert('Dono password ek jaise nahi hain.');
+      const salt = crypto.getRandomValues(new Uint8Array(16)).join('-');
+      auth = { user, salt, hash: await hashPassword(pass, salt) };
+      localStorage.setItem('auth', JSON.stringify(auth));
+    } else if (low(user) !== low(auth.user) || await hashPassword(pass, auth.salt) !== auth.hash) {
+      return alert('Username ya password ghalat hai.');
+    }
+    sessionStorage.setItem('in', '1');
+  } catch (err) {
+    return alert('Login nahi ho saka: ' + (err && err.message || err));
+  }
+  $('loginForm').reset(); $('pass').type = $('pass2').type = 'password';
+  showLogin();
+  if (db && !editing && !locked()) fillShift();
+};
+$('logout').onclick = () => {
+  try { sessionStorage.removeItem('in'); } catch (e) {}
+  showLogin();
+};
+showLogin();
 
 // Report
 const NONE = 'Nahi likha';
