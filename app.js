@@ -12,7 +12,31 @@ const TYPES = {
   },
   PCR: { 'Car': [4, []], 'Jeep / SUV': [4, []], 'Hiace': [4, ['195R15']], 'Suzuki': [4, []], 'Pickup': [4, []] }
 };
-let db, records = [], cat = 'TBR', coords = '', editing = null, lastFront = '';
+let db, records = [], cat = 'TBR', coords = '', editing = null;
+const SIDES = ['front', 'rear', 'right'];
+const lastSize = { front: '', rear: '' };
+// TBR: Front, Rear Left (rear), Rear Right (right). PCR: Front, Rear.
+const NAMES = { TBR: { front: 'Front', rear: 'Rear Left', right: 'Rear Right' }, PCR: { front: 'Front', rear: 'Rear' } };
+let formNames = {};
+try { formNames = JSON.parse(localStorage.getItem('formNames')) || {}; } catch (e) {}
+const keepFormNames = () => { try { localStorage.setItem('formNames', JSON.stringify(formNames)); } catch (e) {} };
+function formName(c, side, split = c === 'TBR') {
+  if (c === 'TBR' && side === 'rear' && !split) return 'Rear';
+  return formNames[c + side] || NAMES[c][side];
+}
+const sidesOf = r => SIDES.filter(side => r[side]).map(side => [side, r[side]]);
+// Purane record mein peechay ek hi form tha: usay Left aur Right mein baant dete hain
+function splitRear(t) {
+  const n = Number(t.qty) || 0, half = Math.ceil(n / 2);
+  const isLeft = i => n % 4 === 0 ? i % 4 < 2 : i < half;
+  return [true, false].map(left => {
+    const part = { ...t, qty: String(left ? half : n - half) };
+    delete part.mix;
+    const mix = (t.mix || []).filter((_, i) => isLeft(i) === left);
+    if (mix.some(Boolean)) part.mix = mix;
+    return part;
+  });
+}
 let custom = { TBR: [], PCR: [] };
 try { custom = JSON.parse(localStorage.getItem('types')) || custom; } catch (e) {}
 
@@ -59,9 +83,9 @@ function chips(box, values, current, action) {
 }
 
 // Tyre blocks
-for (const side of ['front', 'rear']) {
+for (const side of SIDES) {
   $(side).insertAdjacentHTML('beforeend', `
-    <label>Tyre ki tadaad</label><input id="${side}Qty" type="number" min="0" max="40" inputmode="numeric">
+    <label>Tyre Quantity</label><input id="${side}Qty" type="number" min="0" max="40" inputmode="numeric">
     <label>Size</label><input id="${side}Size" list="${side}DlSize"><div id="${side}Sizes" class="chips"></div>
     <label>Brand</label><input id="${side}Brand" list="${side}DlBrand"><div id="${side}Brands" class="chips"></div>
     <label>Pattern</label><input id="${side}Pattern" list="${side}DlPattern">
@@ -70,7 +94,13 @@ for (const side of ['front', 'rear']) {
     <div id="${side}Mix" hidden></div>
     <datalist id="${side}DlSize"></datalist><datalist id="${side}DlBrand"></datalist>
     <datalist id="${side}DlPattern"></datalist><datalist id="${side}DlLi"></datalist>`);
-  $(side + 'Size').addEventListener('input', () => { if (side === 'front') followFront(); paint(); });
+  $(side + 'Size').addEventListener('input', () => { follow(side); paint(); });
+  $(side + 'Rename').onclick = () => {
+    const name = prompt('Is form ka naam likhein', formName(cat, side));
+    if (name === null) return;
+    if (name.trim()) formNames[cat + side] = name.trim(); else delete formNames[cat + side];
+    keepFormNames(); drawLayout();
+  };
   $(side + 'Brand').addEventListener('input', paint);
   $(side + 'Qty').addEventListener('input', () => { if (!$(side + 'Mix').hidden) drawMix(side); drawLayout(); });
   $(side + 'MixBtn').onclick = () => {
@@ -78,12 +108,18 @@ for (const side of ['front', 'rear']) {
     else closeMix(side);
   };
 }
-// Aagay ka size likhein to peechay bhi wahi aa jata hai
-function followFront() {
-  if (!$('rearSize').value || $('rearSize').value === lastFront) $('rearSize').value = $('frontSize').value;
-  lastFront = $('frontSize').value;
+// Front ka size likhein to Rear Left aur Rear Right mein bhi wahi aa jata hai
+function follow(side) {
+  if (side === 'right') return;
+  const next = side === 'front' ? 'rear' : 'right';
+  if (!$(next + 'Size').value || $(next + 'Size').value === lastSize[side]) { $(next + 'Size').value = $(side + 'Size').value; follow(next); }
+  lastSize[side] = $(side + 'Size').value;
 }
-function positions(side, n) {
+function positions(side, n, split) {
+  if (split && side !== 'front') {
+    const pair = side === 'rear' ? ['Bahar', 'Andar'] : ['Andar', 'Bahar'];
+    return Array.from({ length: n }, (_, i) => (n > 2 ? `Axle ${Math.floor(i / 2) + 1} ` : '') + pair[i % 2]);
+  }
   if (n === 2) return ['Left', 'Right'];
   if (side === 'rear' && n % 4 === 0) return Array.from({ length: n }, (_, i) =>
     (n > 4 ? `Axle ${Math.floor(i / 4) + 1} ` : '') + ['Left bahar', 'Left andar', 'Right andar', 'Right bahar'][i % 4]);
@@ -91,7 +127,7 @@ function positions(side, n) {
 }
 const readMix = side => [...$(side + 'Mix').querySelectorAll('input')].map(i => i.value.trim());
 function drawMix(side, values = readMix(side)) {
-  $(side + 'Mix').innerHTML = positions(side, qty(side)).map((p, i) =>
+  $(side + 'Mix').innerHTML = positions(side, qty(side), cat === 'TBR').map((p, i) =>
     `<label>${p}</label><input list="${side}DlBrand" placeholder="Upar wala brand" value="${esc(values[i] || '')}">`).join('');
 }
 function closeMix(side) {
@@ -99,39 +135,51 @@ function closeMix(side) {
   $(side + 'MixBtn').textContent = 'Koi tyre alag brand ka hai?';
 }
 function drawDiagram() {
-  const f = qty('front'), r = qty('rear');
-  const axle = n => `<div class="axle"><span>${'<i></i>'.repeat(Math.floor(n / 2))}</span><b></b><span>${'<i></i>'.repeat(Math.ceil(n / 2))}</span></div>`;
-  let html = f ? axle(f) : '';
-  const step = r > 2 ? 4 : 2;
-  for (let left = r; left > 0; left -= step) html += axle(Math.min(step, left));
-  $('diagram').innerHTML = html + `Aagay ${f} · Peechay ${r} · Kul ${f + r} tyre`;
+  const split = cat === 'TBR';
+  const f = qty('front'), left = split ? qty('rear') : Math.floor(qty('rear') / 2), right = split ? qty('right') : Math.ceil(qty('rear') / 2);
+  const axle = (a, b) => `<div class="axle"><span>${'<i></i>'.repeat(a)}</span><b></b><span>${'<i></i>'.repeat(b)}</span></div>`;
+  let html = f ? axle(Math.floor(f / 2), Math.ceil(f / 2)) : '';
+  const rear = Math.max(left, right), per = rear > 1 ? 2 : 1;
+  for (let i = 0; i < rear; i += per) html += axle(Math.max(0, Math.min(per, left - i)), Math.max(0, Math.min(per, right - i)));
+  const used = split ? SIDES : ['front', 'rear'];
+  $('diagram').innerHTML = html + used.map(side => esc(formName(cat, side)) + ' ' + qty(side)).join(' · ') +
+    ' · Kul ' + used.reduce((sum, side) => sum + qty(side), 0) + ' tyre';
 }
 function drawLayout() {
-  $('layoutBox').hidden = cat !== 'TBR';
+  const split = cat === 'TBR';
+  $('layoutBox').hidden = !split;
+  $('right').hidden = !split;
+  for (const side of SIDES) if (NAMES[cat][side]) $(side + 'Name').textContent = `${formName(cat, side)} — ${qty(side)} tyre`;
+  $('copy').textContent = `${formName(cat, 'front')} wali detail sab mein copy karein`;
+  if (split) $('copyRight').textContent = `${formName(cat, 'rear')} wali detail yahan copy karein`;
+  const total = qty('front') + qty('rear') + (split ? qty('right') : 0);
   $('layouts').textContent = '';
-  for (const n of [6, 10, 14, 18, 22]) chip('layouts', n + ' wheeler', qty('front') + qty('rear') === n, () => setQty(2, n - 2));
+  for (const n of [6, 10, 14, 18, 22]) chip('layouts', n + ' wheeler', total === n, () => setQty(2, n - 2));
   drawDiagram();
 }
-function setQty(f, r) {
-  $('frontQty').value = f; $('rearQty').value = r;
-  for (const side of ['front', 'rear']) if (!$(side + 'Mix').hidden) drawMix(side);
+function setQty(front, rear) {
+  const split = cat === 'TBR';
+  $('frontQty').value = front;
+  $('rearQty').value = split ? Math.ceil(rear / 2) : rear;
+  $('rightQty').value = split ? Math.floor(rear / 2) : 0;
+  for (const side of SIDES) if (!$(side + 'Mix').hidden) drawMix(side);
   drawLayout();
 }
 
 const typeNames = () => names([...Object.keys(TYPES[cat]), ...custom[cat], ...records.filter(r => r.cat === cat).map(r => r.type)]);
 function paint() {
   const mine = records.filter(r => r.cat === cat);
-  const tyres = mine.flatMap(r => [r.front, r.rear]);
+  const tyres = mine.flatMap(r => sidesOf(r).map(x => x[1]));
   const type = $('type').value;
   chips('types', typeNames(), type, chooseType);
   chip('types', '+ Aur', false, addType);
-  const used = mine.filter(r => r.type === type).flatMap(r => [r.front.size, r.rear.size]);
+  const used = mine.filter(r => r.type === type).flatMap(r => sidesOf(r).map(x => x[1].size));
   const sizes = type ? names([...used, ...(TYPES[cat][type]?.[1] || [])]) : [];
   const brands = names(tyres.flatMap(t => [t.brand, ...(t.mix || [])]));
-  for (const side of ['front', 'rear']) {
+  for (const side of SIDES) {
     const size = $(side + 'Size').value.trim().toUpperCase();
     chips(side + 'Sizes', sizes, $(side + 'Size').value, v => {
-      $(side + 'Size').value = v; if (side === 'front') followFront(); paint();
+      $(side + 'Size').value = v; follow(side); paint();
     });
     chips(side + 'Brands', brands, $(side + 'Brand').value, v => { $(side + 'Brand').value = v; paint(); });
     $(side + 'DlSize').innerHTML = options(sizes);
@@ -149,9 +197,11 @@ function chooseType(name) {
   $('type').value = name;
   const last = records.filter(r => r.cat === cat && r.type === name).pop();
   const total = TYPES[cat][name]?.[0] || (cat === 'TBR' ? 6 : 4);
-  setQty(last ? last.front.qty : 2, last ? last.rear.qty : total - 2);
-  $('frontSize').value = lastFront = last?.front.size || '';
-  $('rearSize').value = last?.rear.size || '';
+  setQty(last ? Number(last.front.qty) : 2,
+    last ? Number(last.rear.qty) + Number(last.right?.qty || 0) : total - 2);
+  $('frontSize').value = lastSize.front = last?.front.size || '';
+  $('rearSize').value = lastSize.rear = last?.rear.size || '';
+  $('rightSize').value = (last?.right || last?.rear)?.size || '';
   paint();
 }
 function setCat(c) {
@@ -159,14 +209,14 @@ function setCat(c) {
   $('TBR').classList.toggle('on', c === 'TBR');
   $('PCR').classList.toggle('on', c === 'PCR');
   $('type').value = '';
-  $('frontSize').value = $('rearSize').value = lastFront = '';
+  $('frontSize').value = $('rearSize').value = $('rightSize').value = lastSize.front = lastSize.rear = '';
   setQty(2, c === 'TBR' ? 4 : 2);
   paint();
 }
 const wrongForPcr = (type, sizes) => /truck|trailer|bus|coach|coaster|mazda|dumper|bowser|tanker/i.test(type) ||
   sizes.some(s => /R\s*(17\.5|19\.5|22\.5|24\.5)$|^\d{1,2}(\.\d\d)?\s*R\s*(20|24)$/i.test(s));
 function addType() {
-  const name = (prompt('Nayi gaari type ka naam') || '').trim();
+  const name = (prompt('Nayi Vehicle Type ka naam') || '').trim();
   if (!name) return;
   if (cat === 'PCR' && wrongForPcr(name, [])) return alert('Yeh TBR ki gaari hai, PCR mein add nahi hogi.');
   custom[cat] = names([...custom[cat], name]);
@@ -175,20 +225,16 @@ function addType() {
 }
 $('TBR').onclick = () => setCat('TBR');
 $('PCR').onclick = () => setCat('PCR');
+function copyForm(from, to) {
+  for (const k of ['Size', 'Brand', 'Pattern', 'Li']) $(to + k).value = $(from + k).value;
+}
 $('copy').onclick = () => {
-  for (const k of ['Size', 'Brand', 'Pattern', 'Li']) $('rear' + k).value = $('front' + k).value;
+  copyForm('front', 'rear'); copyForm('front', 'right');
+  lastSize.front = lastSize.rear = $('frontSize').value;
   paint();
 };
+$('copyRight').onclick = () => { copyForm('rear', 'right'); paint(); };
 
-// Picture ko chota kar ke save karte hain
-async function shrink(file) {
-  const img = await createImageBitmap(file);
-  const k = Math.min(1, 1280 / Math.max(img.width, img.height));
-  const c = document.createElement('canvas');
-  c.width = img.width * k; c.height = img.height * k;
-  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.7);
-}
 function tyre(side) {
   const t = {
     qty: $(side + 'Qty').value,
@@ -279,7 +325,7 @@ function resetForm() {
   editing = null;
   $('form').reset();
   $('cancel').hidden = true;
-  closeMix('front'); closeMix('rear');
+  SIDES.forEach(closeMix);
   fillShift();
   if (type) chooseType(type); else setCat(cat);
 }
@@ -289,11 +335,11 @@ $('form').onsubmit = async e => {
   e.preventDefault();
   if (!editing && !locked() && $('shiftBox').hidden) fillShift();
   if (!editing && !$('shiftBox').hidden) return alert('Pehle shift lock karein.');
-  const front = tyre('front'), rear = tyre('rear'), type = $('type').value;
+  const front = tyre('front'), rear = tyre('rear'), right = cat === 'TBR' ? tyre('right') : null, type = $('type').value;
   const number = $('number').value.trim().toUpperCase();
-  if (!type) return alert('Gaari ki type chunein.');
-  if (!number) return alert('Gaari number likhein.');
-  if (front.qty === '' || rear.qty === '') return alert('Tyre ki tadaad likhein.');
+  if (!type) return alert('Vehicle Type chunein.');
+  if (!number) return alert('Vehicle Number likhein.');
+  if (front.qty === '' || rear.qty === '' || right?.qty === '') return alert('Tyre Quantity likhein.');
   if (cat === 'PCR' && wrongForPcr(type, [front.size, rear.size])) return alert('PCR mein truck/bus ki type ya size nahi ho sakti.');
   $('save').disabled = true;
   try {
@@ -302,7 +348,7 @@ $('form').onsubmit = async e => {
       id: editing ? editing.id : Date.now() + '-' + Math.random().toString(36).slice(2, 7),
       date: editing ? editing.date : today(),
       cat, type, number,
-      front, rear, load: $('load').value, pax: $('pax').value,
+      front, rear, ...(right && { right }), load: $('load').value, pax: $('pax').value,
       coords: editing ? coords : shift.coords || coords,
       ...Object.fromEntries([...SHIFT, 'route', 'contact', 'speed', 'loading', 'note'].map(k => [k, $(k).value.trim()])),
       photo: file ? await shrink(file) : (editing ? editing.photo : '')
@@ -322,7 +368,7 @@ const filtered = () => records.filter(r =>
   (!$('fDate').value || r.date === $('fDate').value) &&
   (!$('fTrans').value || r.transporter === $('fTrans').value)
 ).sort((a, b) => b.date.localeCompare(a.date) || String(a.transporter || '').localeCompare(String(b.transporter || '')));
-const mixText = (side, t) => t.mix ? positions(side, t.mix.length).map((p, i) => t.mix[i] && p + ': ' + t.mix[i]).filter(Boolean).join(', ') : '';
+const mixText = (side, t, split) => t?.mix ? positions(side, t.mix.length, split).map((p, i) => t.mix[i] && p + ': ' + t.mix[i]).filter(Boolean).join(', ') : '';
 
 function render() {
   const sel = $('fTrans').value;
@@ -334,7 +380,7 @@ function render() {
   const line = t => esc([t.qty + ' tyre', t.size, t.brand, t.pattern, t.li].filter(Boolean).join(' · '));
   $('cards').innerHTML = rows.map(r => `<div class="card">
     <b>${esc(r.number)}</b> — ${esc(r.type)} (${r.cat})<br>${join(r.date, r.surveyor, r.transporter, r.city, r.place)}<br>
-    Aagay: ${line(r.front)}${r.front.mix ? esc(' (alag — ' + mixText('front', r.front) + ')') : ''}<br>Peechay: ${line(r.rear)}${r.rear.mix ? esc(' (alag — ' + mixText('rear', r.rear) + ')') : ''}
+    ${sidesOf(r).map(([side, t]) => esc(formName(r.cat, side, !!r.right) + ': ') + line(t) + (t.mix ? esc(' (alag — ' + mixText(side, t, !!r.right) + ')') : '')).join('<br>')}
     ${r.route || r.contact || r.speed || r.loading ? '<br>' + join(r.route, r.contact, r.speed && r.speed + ' km/h', r.loading) : ''}
     ${r.note ? '<br>Note: ' + esc(r.note) : ''}
     ${r.photo ? `<img src="${esc(r.photo)}" alt="">` : ''}
@@ -353,13 +399,17 @@ $('cards').onclick = async e => {
     $('type').value = r.type;
     for (const k of [...SHIFT, 'number', 'load', 'pax', 'route', 'contact', 'speed', 'loading', 'note']) $(k).value = r[k] || '';
     coords = r.coords || '';
-    closeMix('front'); closeMix('rear');
-    setQty(r.front.qty, r.rear.qty);
-    for (const s of ['front', 'rear']) {
-      for (const [k, v] of [['Size', 'size'], ['Brand', 'brand'], ['Pattern', 'pattern'], ['Li', 'li']]) $(s + k).value = r[s][v] || '';
-      if (r[s].mix) { $(s + 'Mix').hidden = false; $(s + 'MixBtn').textContent = 'Sab ek hi brand'; drawMix(s, r[s].mix); }
+    const forms = { front: r.front, rear: r.rear, right: r.right };
+    if (r.cat === 'TBR' && !r.right) [forms.rear, forms.right] = splitRear(r.rear);
+    SIDES.forEach(closeMix);
+    for (const side of SIDES) {
+      const t = forms[side] || {};
+      $(side + 'Qty').value = t.qty || 0;
+      for (const [k, v] of [['Size', 'size'], ['Brand', 'brand'], ['Pattern', 'pattern'], ['Li', 'li']]) $(side + k).value = t[v] || '';
+      if (t.mix) { $(side + 'Mix').hidden = false; $(side + 'MixBtn').textContent = 'Sab ek hi brand'; drawMix(side, t.mix); }
     }
-    lastFront = $('frontSize').value;
+    lastSize.front = $('frontSize').value; lastSize.rear = $('rearSize').value;
+    drawLayout();
     $('cancel').hidden = false;
     openShift(true); paint(); scrollTo(0, 0);
   }
@@ -390,13 +440,16 @@ const cell = v => {
   return '"' + s.replace(/"/g, '""') + '"';
 };
 $('csv').onclick = () => {
-  const head = ['Date','Surveyor','City','Area','Transporter','Gaari number','Category','Type','Route','Contact','Speed','Loading','Front qty','Front size','Front brand','Front pattern','Front LI','Rear qty','Rear size','Rear brand','Rear pattern','Rear LI','Load kg','Passengers','Note','GPS','Front alag brand','Rear alag brand'];
+  const forms = [['front', formName('TBR', 'front')], ['rear', formName('TBR', 'rear') + ' / PCR Rear'], ['right', formName('TBR', 'right')]];
+  const head = ['Date','Surveyor','City','Area','Transporter','Vehicle Number','Category','Vehicle Type','Route','Contact','Speed','Loading',
+    ...forms.flatMap(([, name]) => ['qty', 'size', 'brand', 'pattern', 'LI'].map(k => name + ' ' + k)),
+    'Load kg','Passengers','Note','GPS', ...forms.map(([, name]) => name + ' alag brand')];
   const phone = v => /^0\d{10}$/.test(v || '') ? v.slice(0, 4) + '-' + v.slice(4) : v;
   const t = x => [x.qty, x.size, x.brand, x.pattern, x.li];
-  const rows = filtered().map(r => [r.date, r.surveyor, r.city, r.place, r.transporter, r.number, r.cat, r.type, r.route, phone(r.contact), r.speed, r.loading, ...t(r.front), ...t(r.rear), r.load, r.pax, r.note, r.coords, mixText('front', r.front), mixText('rear', r.rear)]);
+  const rows = filtered().map(r => [r.date, r.surveyor, r.city, r.place, r.transporter, r.number, r.cat, r.type, r.route, phone(r.contact), r.speed, r.loading, ...SIDES.flatMap(side => t(r[side] || {})), r.load, r.pax, r.note, r.coords, ...SIDES.map(side => mixText(side, r[side], !!r.right))]);
   download('tyre-survey-' + today() + '.csv', '\ufeff' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
 };
-$('backup').onclick = () => download('tyre-backup-' + today() + '.json', JSON.stringify({ records, custom, lists: saved }), 'application/json');
+$('backup').onclick = () => download('tyre-backup-' + today() + '.json', JSON.stringify({ records, custom, lists: saved, formNames }), 'application/json');
 $('restoreBtn').onclick = () => $('restore').click();
 $('restore').onchange = async () => {
   try {
@@ -407,6 +460,7 @@ $('restore').onchange = async () => {
     saved.areas = names([...saved.areas, ...(data.lists?.areas || [])]);
     for (const [k, v] of Object.entries(data.lists?.transporters || {})) saved.transporters[k] = names([...(saved.transporters[k] || []), ...v]);
     keepLists();
+    formNames = { ...data.formNames, ...formNames }; keepFormNames();
     localStorage.setItem('types', JSON.stringify(custom));
     records = await tx('readonly', s => s.getAll());
     render(); alert(good.length + ' record wapas aa gaye.');
@@ -427,21 +481,21 @@ $('restore').onchange = async () => {
 
 // Report
 const NONE = 'Nahi likha';
-const LABEL = { brand: 'Brand', size: 'Size', city: 'City', area: 'Area', transporter: 'Transporter', route: 'Route', type: 'Gaari type', pattern: 'Pattern' };
+const LABEL = { brand: 'Brand', size: 'Size', city: 'City', area: 'Area', transporter: 'Transporter', route: 'Route', type: 'Vehicle Type', pattern: 'Pattern', position: 'Form' };
 const GROUPS = [['brand'], ['size'], ['city'], ['route'], ['brand', 'size', 'city'], ['city', 'brand', 'size'],
-  ['route', 'brand', 'size'], ['type', 'brand', 'size'], ['brand', 'pattern'], ['area', 'brand', 'size'], ['transporter', 'brand', 'size']];
+  ['route', 'brand', 'size'], ['type', 'brand', 'size'], ['brand', 'pattern'], ['area', 'brand', 'size'], ['transporter', 'brand', 'size'], ['position', 'brand', 'size']];
 const FILTERS = [['rCity', 'city'], ['rRoute', 'route'], ['rBrand', 'brand'], ['rSize', 'size'], ['rArea', 'area'], ['rTrans', 'transporter']];
 $('rGroup').innerHTML = GROUPS.map((g, i) => `<option value="${i}">${g.map(d => LABEL[d]).join(' + ')}</option>`).join('');
 
 // Har tyre apne brand mein gina jata hai
-const tyreRows = () => records.flatMap(r => [r.front, r.rear].flatMap(t => {
+const tyreRows = () => records.flatMap(r => sidesOf(r).flatMap(([side, t]) => {
   const main = String(t.brand || NONE), count = new Map();
   for (let i = 0; i < Math.min(40, Number(t.qty) || 0); i++) {
     const brand = String(t.mix?.[i] || main);
     count.set(brand, (count.get(brand) || 0) + 1);
   }
   return [...count].map(([brand, qty]) => ({
-    id: r.id, date: r.date, cat: r.cat, qty, brand,
+    id: r.id, date: r.date, cat: r.cat, qty, brand, position: formName(r.cat, side, !!r.right),
     type: String(r.type || NONE), city: String(r.city || r.place || NONE), route: String(r.route || NONE),
     area: String(r.place || NONE), transporter: String(r.transporter || NONE), size: String(t.size || NONE),
     pattern: brand.toLowerCase() === main.toLowerCase() ? String(t.pattern || NONE) : NONE
