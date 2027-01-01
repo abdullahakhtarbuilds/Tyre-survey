@@ -553,6 +553,10 @@ function show(tab) {
   if (tab === 'form' && !editing && !locked() && $('shiftBox').hidden) fillShift();
   if (tab === 'list') render();
   if (tab === 'report') renderReport();
+  markNav(tab === 'report' ? 'tabReport' : 'tabList');
+}
+function markNav(page) {
+  for (const b of document.querySelectorAll('#nav button')) b.classList.toggle('on', b.dataset.page === page);
 }
 $('tabForm').onclick = () => show('form');
 $('tabList').onclick = () => show('list');
@@ -606,12 +610,35 @@ $('restore').onchange = async () => {
   $('restore').value = '';
 };
 
+// ---- Front page: sab numbers apne records se ----
+const tyresOf = r => formsOf(r).reduce((sum, f) => sum + (Number(f.qty) || 0), 0);
+const niceDate = d => new Date(d + 'T00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+function renderHome() {
+  const user = readAuth()?.user;
+  $('hi').textContent = user ? 'Welcome back, ' + user : 'Welcome back,';
+  $('pName').textContent = user || 'Profile';
+  const month = records.filter(r => String(r.date).startsWith(today().slice(0, 7)));
+  const total = list => list.reduce((sum, r) => sum + tyresOf(r), 0);
+  $('stTotal').textContent = records.length.toLocaleString('en');
+  $('stTotalSub').textContent = `+${month.length} this month`;
+  $('stTyres').textContent = total(records).toLocaleString('en');
+  $('stTyresSub').textContent = `+${total(month)} this month`;
+  $('stToday').textContent = records.filter(r => r.date === today()).length;
+  const last = [...records].sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))).slice(0, 3);
+  $('recent').innerHTML = last.length ? last.map(r => `<button type="button" class="rec" data-go="tabList">
+    <i class="thumb${r.cat === 'PCR' ? ' gold' : ''}">${r.photo ? `<img src="${esc(r.photo)}" alt="">` : '<span class="tyre"></span>'}</i>
+    <span class="info"><b>${esc(r.number)}</b><small>${esc(r.route || [r.type, r.place, r.city].filter(Boolean).join(' · '))}</small>
+    <small>${esc(niceDate(r.date))} • ${tyresOf(r)} Tyres</small></span><em class="${esc(r.cat)}">${esc(r.cat)}</em></button>`).join('')
+    : '<p class="empty">No surveys yet. Tap “Start New Survey”.</p>';
+}
+
 (async () => {
   try {
     db = await open();
     records = await tx('readonly', s => s.getAll());
   } catch (e) { alert('Phone ka storage nahi khul raha. Chrome mein (incognito ke baghair) kholein.'); }
   fillShift();
+  renderHome();
   if (navigator.storage?.persist) navigator.storage.persist();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 })();
@@ -674,6 +701,7 @@ $('loginForm').onsubmit = async e => {
   $('loginForm').reset(); $('pass').type = $('pass2').type = 'password';
   showLogin();
   if (db && !editing && !locked()) fillShift();
+  renderHome();
 };
 $('forgot').onclick = async () => {
   const auth = readAuth();
